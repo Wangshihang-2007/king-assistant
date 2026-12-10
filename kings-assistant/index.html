@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="一个纯本地的个人工作台：个人信息、按日期的事件、截图识别、事件分类、常用链接、随手记。">
+  <title>我的工作台</title>
+  <!-- 内联 favicon：一个小蓝色书签，避免 404，也不依赖在线资源 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232662e8'/%3E%3Cpath d='M10 7h12v18l-6-4.5L10 25z' fill='%23fffdf9'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <!-- 键盘用户可以直接跳过标题区，进入主要内容 -->
+  <a class="skip-link" href="#events">跳到事件</a>
+
+  <div class="app">
+    <!-- ===================== 顶部：标题 / 昵称 / 本地日期 / 提醒 ===================== -->
+    <header class="hero">
+      <div class="hero__text">
+        <p class="hero__date" id="todayDate">日期</p>
+        <h1 class="hero__title" id="siteTitle">个人工作台</h1>
+        <p class="hero__hello" id="nickname" hidden></p>
+      </div>
+      <div class="hero__reminder" id="reminderWrap" hidden>
+        <span class="hero__reminder-label">今日提醒</span>
+        <p class="hero__reminder-text" id="reminder"></p>
+      </div>
+    </header>
+
+    <!-- ===================== 存储异常提示（默认隐藏） ===================== -->
+    <div class="banner" id="storageBanner" role="alert" hidden>
+      <div class="banner__body">
+        <p class="banner__title" id="bannerTitle"></p>
+        <p class="banner__text" id="bannerText"></p>
+      </div>
+      <button class="btn btn--small banner__action" id="bannerAction" type="button" hidden></button>
+    </div>
+
+    <!-- ===================== 个人信息 =====================
+         整宽卡片：只显示你填过的字段，没填的不占位置。
+         点「编辑」原地切换成表单，保存后写回 localStorage。
+    -->
+    <section class="card card--profile" id="profile" aria-labelledby="profileTitle">
+      <div class="card__head">
+        <div>
+          <h2 class="card__title" id="profileTitle">个人信息</h2>
+          <p class="card__sub">只保存在这台浏览器，不会上传</p>
+        </div>
+        <button class="btn btn--ghost btn--small" id="profileEdit" type="button">编辑</button>
+      </div>
+
+      <!-- 查看态：没填的字段整行隐藏 -->
+      <dl class="profile-view" id="profileView">
+        <div class="profile-view__row" id="rowName" hidden>
+          <dt class="profile-view__key">姓名</dt>
+          <dd class="profile-view__val" id="valName"></dd>
+        </div>
+        <div class="profile-view__row" id="rowAge" hidden>
+          <dt class="profile-view__key">年龄</dt>
+          <dd class="profile-view__val" id="valAge"></dd>
+        </div>
+        <div class="profile-view__row profile-view__row--wide" id="rowActs" hidden>
+          <dt class="profile-view__key">日常活动</dt>
+          <dd class="profile-view__val" id="valActs"></dd>
+        </div>
+      </dl>
+
+      <!-- 填了一部分时，提示还缺哪几项；全填满就隐藏 -->
+      <p class="hint profile-hint" id="profileHint" hidden></p>
+
+      <p class="empty" id="profileEmpty" hidden>还没有填写。点右上角「编辑」，补充姓名、年龄和日常活动。</p>
+
+      <!-- 编辑态：默认隐藏 -->
+      <form class="form form--profile" id="profileForm" novalidate hidden>
+        <div class="field-grid">
+          <div class="field">
+            <label class="field__label" for="profileName">姓名</label>
+            <input class="input" id="profileName" type="text" autocomplete="name"
+                   placeholder="例如：小林" aria-describedby="profileNameHint profileNameError">
+            <p class="error" id="profileNameError" role="alert" hidden></p>
+            <span class="hint" id="profileNameHint">顶部标题和称呼会用这个名字</span>
+          </div>
+          <div class="field">
+            <label class="field__label" for="profileAge">年龄</label>
+            <input class="input" id="profileAge" type="text" inputmode="numeric"
+                   autocomplete="off" placeholder="例如：20" aria-describedby="profileAgeError">
+            <p class="error" id="profileAgeError" role="alert" hidden></p>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="profileActs">日常活动</label>
+          <textarea class="textarea textarea--short" id="profileActs" rows="2"
+                    placeholder="例如：上课、写代码、跑步"
+                    aria-describedby="profileActsHint profileActsError profileActsCounter"></textarea>
+          <div class="meta-row">
+            <span class="hint" id="profileActsHint">可以写几项，用顿号或逗号隔开；也可以换行</span>
+            <span class="counter" id="profileActsCounter">0/200</span>
+          </div>
+          <p class="error" id="profileActsError" role="alert" hidden></p>
+        </div>
+
+        <div class="form__actions">
+          <button class="btn btn--primary" type="submit">保存</button>
+          <button class="btn btn--ghost" type="button" id="profileCancel">取消</button>
+        </div>
+      </form>
+    </section>
+
+    <!--
+      两栏结构：
+        桌面  左：截图识别、事件分类、常用链接   右：事件、随手记
+        手机  待办优先：事件 → 截图识别 → 分类 → 链接 → 随手记
+      手机靠 .layout__col { display: contents } + order 重排，不改 DOM 顺序。
+    -->
+    <main class="layout">
+      <div class="layout__col layout__col--side">
+
+        <!-- ===================== 截图识别 ===================== -->
+        <section class="card card--ocr" id="ocr" aria-labelledby="ocrTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="ocrTitle">从截图识别事件</h2>
+              <p class="card__sub">聊天、课表截图都行；识别在本机完成，图片不出电脑</p>
+            </div>
+          </div>
+
+          <div class="dropzone" id="dropzone" role="button" tabindex="0"
+               aria-label="点击选择，或把截图拖到这里">
+            <p class="dropzone__main">把截图拖到这里</p>
+            <p class="dropzone__sub">或点击选择图片（PNG / JPG，建议先裁掉无关部分）</p>
+            <input type="file" id="ocrFile" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+          </div>
+
+          <!-- 识别进度 -->
+          <div class="ocr-status" id="ocrStatus" hidden>
+            <div class="progress progress--thin" aria-hidden="true">
+              <div class="progress__fill" id="ocrFill"></div>
+            </div>
+            <p class="hint" id="ocrMsg" aria-live="polite">准备识别…</p>
+          </div>
+
+          <img class="ocr-preview" id="ocrPreview" alt="待识别截图的预览" hidden>
+
+          <!-- 识别结果预览：每条都能改，确认后才写入 -->
+          <div class="ocr-result" id="ocrResult" hidden>
+            <p class="form__title" id="ocrResultTitle">识别结果</p>
+            <details class="ocr-raw">
+              <summary>识别出的原文（识别不准时看这里）</summary>
+              <pre class="ocr-raw__text" id="ocrRawText"></pre>
+            </details>
+            <ul class="ocr-list" id="ocrList"></ul>
+            <div class="form__actions">
+              <button class="btn btn--primary" id="ocrConfirm" type="button">加入这些事件</button>
+              <button class="btn btn--ghost" id="ocrDiscard" type="button">取消</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ===================== 事件分类 ===================== -->
+        <section class="card card--cats" id="cats" aria-labelledby="catsTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="catsTitle">事件分类</h2>
+              <p class="card__sub" id="catsSub">点分类只看这一类；识别时按关键词自动归类</p>
+            </div>
+            <button class="btn btn--ghost btn--small" id="catManage" type="button">管理</button>
+          </div>
+
+          <ul class="cat-list" id="catList"></ul>
+          <p class="empty" id="catEmpty" hidden>还没有分类，点右上角「管理」新建一个。</p>
+
+          <form class="form form--cat" id="catForm" novalidate hidden>
+            <p class="form__title" id="catFormTitle">新增分类</p>
+            <div class="field-grid field-grid--3">
+              <div class="field">
+                <label class="field__label" for="catName">名称</label>
+                <input class="input" id="catName" type="text" autocomplete="off"
+                       placeholder="例如：课程" aria-describedby="catNameError">
+                <p class="error" id="catNameError" role="alert" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="catColor">颜色</label>
+                <input class="input input--color" id="catColor" type="color" value="#2662e8">
+              </div>
+              <div class="field">
+                <label class="field__label" for="catKeywords">关键词</label>
+                <input class="input" id="catKeywords" type="text" autocomplete="off"
+                       placeholder="课,上课,讲座" aria-describedby="catKeywordsHint">
+                <p class="hint" id="catKeywordsHint">逗号分隔，识别时命中就归到这一类</p>
+              </div>
+            </div>
+            <div class="form__actions">
+              <button class="btn btn--primary" type="submit" id="catSubmit">保存分类</button>
+              <button class="btn btn--ghost" type="button" id="catCancel">取消</button>
+            </div>
+          </form>
+
+          <div class="form__actions form__actions--manage" id="catAddWrap" hidden>
+            <button class="btn btn--ghost btn--small" id="catAdd" type="button">+ 新增分类</button>
+          </div>
+        </section>
+
+        <!-- ===================== 常用链接 ===================== -->
+        <section class="card card--links" id="links" aria-labelledby="linksTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="linksTitle">常用链接</h2>
+              <p class="card__sub">点击名称，在新标签页打开</p>
+            </div>
+            <p class="stat" id="linkCount">0/12</p>
+          </div>
+
+          <ul class="link-list" id="linkList"></ul>
+          <p class="empty" id="linkEmpty" hidden>还没有常用链接。在下面把最常去的网站加进来。</p>
+
+          <form class="form form--link" id="linkForm" novalidate>
+            <p class="form__title" id="linkFormTitle">新增链接</p>
+
+            <div class="field-grid">
+              <div class="field">
+                <label class="field__label" for="linkName">名称</label>
+                <input class="input" id="linkName" type="text" autocomplete="off"
+                       placeholder="例如：MDN" aria-describedby="linkNameError">
+                <p class="error" id="linkNameError" role="alert" hidden></p>
+              </div>
+              <div class="field">
+                <label class="field__label" for="linkUrl">网址</label>
+                <input class="input" id="linkUrl" type="text" inputmode="url" autocomplete="off"
+                       placeholder="https://example.com" aria-describedby="linkUrlError">
+                <p class="error" id="linkUrlError" role="alert" hidden></p>
+              </div>
+            </div>
+
+            <div class="form__actions">
+              <button class="btn btn--primary" type="submit" id="linkSubmit">添加链接</button>
+              <button class="btn btn--ghost" type="button" id="linkCancel" hidden>取消编辑</button>
+            </div>
+            <p class="hint" id="linkLimitHint" hidden></p>
+          </form>
+        </section>
+
+      </div>
+
+      <div class="layout__col layout__col--main">
+
+        <!-- ===================== 事件（按日期） ===================== -->
+        <section class="card card--events" id="events" aria-labelledby="eventsTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="eventsTitle">事件</h2>
+              <p class="card__sub">看的是下面选中的这一天，默认今天</p>
+            </div>
+            <p class="stat" id="eventStat" aria-live="polite">已完成 0/0</p>
+          </div>
+
+          <!-- 日期条：‹ 前一天 / 后一天 › + 跳转 + 回到今天 -->
+          <div class="datebar">
+            <button class="icon-btn datebar__step" id="prevDay" type="button" aria-label="前一天">‹</button>
+            <p class="datebar__label">
+              <span class="datebar__main" id="dateLabel">今天</span>
+              <span class="datebar__sub" id="dateSub"></span>
+            </p>
+            <button class="icon-btn datebar__step" id="nextDay" type="button" aria-label="后一天">›</button>
+            <div class="datebar__pick">
+              <label class="field__label sr-only" for="datePick">跳到某一天</label>
+              <input class="input input--date" id="datePick" type="date">
+            </div>
+            <button class="btn btn--ghost btn--small" id="todayBtn" type="button">回到今天</button>
+          </div>
+
+          <form class="form form--event" id="eventForm" novalidate>
+            <div class="event-add">
+              <div class="field event-add__time">
+                <label class="field__label" for="eventTime">时间</label>
+                <input class="input" id="eventTime" type="time">
+              </div>
+              <div class="field event-add__text">
+                <label class="field__label" for="eventText">做什么</label>
+                <input class="input" id="eventText" type="text" autocomplete="off"
+                       placeholder="例如：交实验报告" aria-describedby="eventError">
+              </div>
+              <div class="field event-add__cat">
+                <label class="field__label" for="eventCat">分类</label>
+                <select class="input" id="eventCat"></select>
+              </div>
+              <button class="btn btn--primary event-add__submit" type="submit">添加</button>
+            </div>
+            <p class="error" id="eventError" role="alert" hidden></p>
+          </form>
+
+          <ul class="event-list" id="eventList"></ul>
+          <p class="empty" id="eventEmpty" hidden>这一天还没有事件。可以直接在上面添加，或上传截图自动识别。</p>
+        </section>
+
+        <!-- ===================== 随手记 ===================== -->
+        <section class="card card--notes" id="notes" aria-labelledby="notesTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="notesTitle">随手记</h2>
+              <p class="card__sub">纯文本，自动保存到这台浏览器</p>
+            </div>
+            <p class="save-state" id="noteState" aria-live="polite">还没写内容</p>
+          </div>
+
+          <label class="field__label sr-only" for="noteArea">随手记内容</label>
+          <textarea class="textarea" id="noteArea" rows="8"
+                    placeholder="想到什么先写下来。这里的内容和事件互不影响。"
+                    aria-describedby="noteHint noteCounter"></textarea>
+          <div class="meta-row">
+            <span class="hint" id="noteHint">离开输入框时也会保存</span>
+            <span class="counter" id="noteCounter">0/3000</span>
+          </div>
+        </section>
+
+        <!-- ===================== 数据备份 =====================
+             换手机、清缓存之前点一下「导出备份」，会下载一个 JSON 文件。
+             文件只存在你自己选的位置，不上传，也不经过网络。
+        -->
+        <section class="card card--backup" id="backup" aria-labelledby="backupTitle">
+          <div class="card__head">
+            <div>
+              <h2 class="card__title" id="backupTitle">数据备份</h2>
+              <p class="card__sub">换手机、清缓存之前，先导出一份</p>
+            </div>
+          </div>
+
+          <p class="hint backup__hint">
+            备份文件包含个人信息、全部事件、分类、常用链接和随手记。
+            导入时会替换这台设备上现有的内容，所以导入前会再问一次。
+          </p>
+
+          <div class="form__actions">
+            <button class="btn btn--primary btn--small" id="backupExport" type="button">导出备份</button>
+            <button class="btn btn--ghost btn--small" id="backupImport" type="button">导入恢复</button>
+            <input type="file" id="backupFile" accept="application/json,.json" hidden>
+          </div>
+
+          <p class="hint" id="backupState" aria-live="polite">还没有导出过</p>
+        </section>
+
+      </div>
+    </main>
+
+    <footer class="footer">
+      <p class="footer__text">
+        内容只保存在<b>这台设备的这个浏览器</b>里，换设备或换访问地址不会自动同步；要搬走请用上面的「导出备份」。
+      </p>
+      <p class="footer__meta" id="footerMeta">本地工作台</p>
+    </footer>
+  </div>
+
+  <!-- 操作反馈（同时供读屏软件播报） -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/config.js"></script>
+  <script src="assets/parse.js"></script>
+  <script src="assets/grid.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
